@@ -70,7 +70,8 @@ No independent security audit has been done.
 
 ## Limits
 
-- Tested with Google Chrome 159 on macOS (Apple silicon). It compiles for Linux and Windows but has not been run there yet.
+- Tested with Google Chrome 159 on macOS (Apple silicon), Ubuntu 26.04 and Windows Server 2025. The interrupt tests do not
+  run on Windows.
 - It uses the Chrome DevTools Protocol. Other Chromium browsers may work but have not been tested. Firefox and Safari
   do not work.
 - Text inside iframes is not read. Content that a timer adds later needs `--wait-for`.
