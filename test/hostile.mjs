@@ -1,6 +1,6 @@
-// A fake "browser" that answers ff with garbage. ff must exit by itself: no crash signal, no hang.
-import net from 'node:net'; import {spawn} from 'node:child_process'; import crypto from 'node:crypto';
-const FF = new URL('../bin/ff', import.meta.url).pathname; let mode, seed = 1;
+// A fake "browser" that answers fulcrum with garbage. It must exit by itself: no crash signal, no hang.
+import net from 'node:net'; import {spawn} from 'node:child_process'; import {fileURLToPath} from 'node:url';
+const FF = fileURLToPath(new URL('../bin/fulcrum' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url)); let mode, seed = 1;
 const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; }, bytes = n => Buffer.from(Array.from({length: n}, () => rnd(256)));
 const frame = (b, op = 1) => { b = Buffer.from(b); const h = b.length < 126 ? Buffer.from([128 | op, b.length]) : Buffer.from([128 | op, 126, b.length >> 8, b.length & 255]); return Buffer.concat([h, b]); };
 const http = (b, len = Buffer.byteLength(b)) => `HTTP/1.1 200 OK\r\nContent-Length: ${len}\r\n\r\n${b}`;

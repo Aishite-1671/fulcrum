@@ -1,7 +1,7 @@
-// Runs ff against the sandbox Chrome, 4 cases at a time. After each group the set of open tabs must be unchanged.
+// Runs fulcrum against the sandbox Chrome, 4 cases at a time. After each group the set of open tabs must be unchanged.
 import {spawn, spawnSync} from 'node:child_process';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-const FF = new URL('../bin/ff', import.meta.url).pathname, B = 'http://127.0.0.1:8377', P = ['--port', '9377'];
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+const WIN = process.platform === 'win32', FF = fileURLToPath(new URL('../bin/fulcrum' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url)), B = 'http://127.0.0.1:8377', P = ['--port', '9377'];
 const exec = (bin, a) => new Promise(done => { const t = performance.now(), o = [], e = [], p = spawn(bin, a); p.stdout.on('data', d => o.push(d)); p.stderr.on('data', d => e.push(d)); p.on('close', c => done({c, o: Buffer.concat(o) + '', e: Buffer.concat(e) + '', ms: performance.now() - t})); });
 const run = (...a) => exec(FF, [...P, ...a]), raw = (...a) => exec(FF, a);
 const tabs = async () => (await (await fetch('http://127.0.0.1:9377/json/list')).json()).filter(t => t.type === 'page').map(t => t.id).sort().join();
@@ -62,15 +62,17 @@ t('popups leave no tab', async () => want(await rd(u('/popup')), 0, 'SENTINEL-PO
 t('js cleans every kind of result', async () => { for (const j of ['Symbol("\u001b[31mX")', 'Object.assign(()=>1,{})', 'throw "\u001b[31mX"', 'new Error("\u001b[31mX")', '({"\u001b[31m":"\u001b[31m"})']) { const r = await run('js', '~static', j); if ((r.o + r.e).includes('\u001b')) return 'escape leaked: ' + j; } });
 t('zip refused', async () => want(await rd(u('/zip')), 1, 'not a text page'));
 await flush('refusals');
-t('other tabs can still download while ff runs', async () => { const slow = run('--wait-for', '#never', '--timeout', '2000', 'read', u('/static')); await new Promise(r => setTimeout(r, 400));
+t('other tabs can still download while fulcrum runs', async () => { const slow = run('--wait-for', '#never', '--timeout', '2000', 'read', u('/static')); await new Promise(r => setTimeout(r, 400));
   const id = await background(u('/dl?n=bystander')); await new Promise(r => setTimeout(r, 1000)); await fetch('http://127.0.0.1:9377/json/close/' + id); await slow;
   const f = path.join(dl, 'ff-test-evil-bystander.bin'), there = fs.existsSync(f); if (there) fs.unlinkSync(f); return !there && 'the other tab was blocked'; });
 await flush('bystander');
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) for (const ms of [15, 60, 250])
+// Node can only end a Windows process by force, so interrupts are tested on macOS and Linux.
+if (!WIN) for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) for (const ms of [15, 60, 250])
   t(`${sig} after ${ms} ms closes the tabs`, () => new Promise(r => { const p = spawn(FF, [...P, 'read', u('/never'), u('/never'), u('/never')]); setTimeout(() => p.kill(sig), ms); p.on('close', () => r()); }));
-t('no network but localhost, no file writes (macOS sandbox)', () => { const r = spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)(allow network-outbound (remote ip "localhost:9377"))(deny file-write* (require-not (literal "/dev/null")))(deny process-exec*)(allow process-exec (literal "' + FF + '"))(deny process-fork)', FF, ...P, 'read', u('/spa')], {encoding: 'utf8'}); return want({c: r.status, o: r.stdout, e: r.stderr}, 0, 'SENTINEL-API'); });
+if (process.platform === 'darwin') t('no network but localhost, no file writes (macOS sandbox)', () => { const r = spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)(allow network-outbound (remote ip "localhost:9377"))(deny file-write* (require-not (literal "/dev/null")))(deny process-exec*)(allow process-exec (literal "' + FF + '"))(deny process-fork)', FF, ...P, 'read', u('/spa')], {encoding: 'utf8'}); return want({c: r.status, o: r.stdout, e: r.stderr}, 0, 'SENTINEL-API'); });
 
-t('SIGINT at 40 random moments', async () => { await Promise.all(Array.from({length: 4}, async () => { for (let i = 0; i < 10; i++) await new Promise(r => { const p = spawn(FF, [...P, 'read', u('/spa'), u('/article')]); setTimeout(() => p.kill('SIGINT'), Math.random() * 300); p.on('close', r); }); })); });
+if (!WIN) t('output closed early (as with | head) still closes the tabs', () => new Promise(r => { const p = spawn(FF, [...P, 'read', u('/big'), u('/spa'), u('/big?2'), u('/article')]); p.stdout.once('data', () => p.stdout.destroy()); p.on('close', () => r()); }));
+if (!WIN) t('SIGINT at 40 random moments', async () => { await Promise.all(Array.from({length: 4}, async () => { for (let i = 0; i < 10; i++) await new Promise(r => { const p = spawn(FF, [...P, 'read', u('/spa'), u('/article')]); setTimeout(() => p.kill('SIGINT'), Math.random() * 300); p.on('close', r); }); })); });
 await flush('interrupts');
 t('no crash and no miss in 240 loads (regression: focus emulation sent with navigate)', async () => { let miss = 0; await Promise.all(Array.from({length: 4}, async () => { for (let i = 0; i < 15; i++) { const r = await rd(u('/static'), u('/raf'), u('/static?2'), u('/raf?2')); if (r.c || r.o.split('SENTINEL-').length !== 5) miss++; } })); return miss && miss + ' runs failed'; });
 await flush('repeat loads', 1);

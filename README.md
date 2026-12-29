@@ -1,26 +1,39 @@
-# ff: fast page reader for Chrome
+# Fulcrum
 
-`ff` reads the text of web pages through a Chrome that is running with a debug port. It is one small Swift program for
-macOS with no background process and no packages to install. It suits scripts and AI agents that need page text quickly.
+Fulcrum reads the text of web pages through a Chrome that is running with a debug port. It is one small program with no
+background process and no dependencies, for macOS, Linux and Windows. It suits scripts and AI agents that need page
+text quickly.
 
-It reads pages. It has no click, type or form commands; `ff js` runs your own script in an open tab if you need that.
+It reads pages. It has no click, type or form commands; `fulcrum js` runs your own script in an open tab if you need that.
 
-## Build and use
+## Install
 
-Needs macOS and the Xcode command line tools.
+With [Go](https://go.dev/dl/) 1.22 or newer:
 
 ```sh
-mkdir -p bin && swiftc -O -swift-version 5 src/ff.swift -o bin/ff
+go install github.com/Aishite-1671/fulcrum@latest
+```
 
-# start a separate Chrome with a debug port and its own profile
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=9222 --user-data-dir="$HOME/.ff-chrome" &
+Then start a separate Chrome with a debug port and its own profile:
 
-bin/ff read https://example.com                    # one page
-bin/ff read https://a.example https://b.example    # several at once
-bin/ff --wait-for '#results' read https://example.com/search
-bin/ff ls                                          # open tabs
-bin/ff read '~part of a tab title'                 # an open tab
-bin/ff --help
+```sh
+# macOS
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=9222 --user-data-dir="$HOME/.fulcrum-chrome" &
+# Linux
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.fulcrum-chrome" &
+# Windows (PowerShell)
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$HOME\.fulcrum-chrome"
+```
+
+## Use
+
+```sh
+fulcrum read https://example.com                    # one page
+fulcrum read https://a.example https://b.example    # several at once
+fulcrum --wait-for '#results' read https://example.com/search
+fulcrum ls                                          # open tabs
+fulcrum read '~part of a tab title'                 # an open tab
+fulcrum --help
 ```
 
 Exit codes: 0 ok, 1 failed, 2 bad usage, 3 the text may be incomplete (the note says why).
@@ -48,30 +61,31 @@ What you need to know:
   without this tool. Use a separate profile and close it when you are done.
 - Pages open with the logins of that Chrome profile. Opening an address can have effects on a site you are logged in to.
 - It does not block addresses on your own computer or local network. Do not pass it addresses you do not trust.
-- `ff js` can do anything the page can do. Never run script from a source you do not trust.
+- `fulcrum js` can do anything the page can do. Never run script from a source you do not trust.
 - Page text is untrusted. If you hand it to an AI model, treat it as data, never as instructions.
-- `kill -9` leaves the tabs it was reading open.
+- Killing it by force (`kill -9`, or ending the task on Windows) leaves the tabs it was reading open.
 
 No independent security audit has been done.
 
 ## Limits
 
-- macOS only. The network code uses macOS system calls, so Linux and Windows need a port.
-- Tested with Google Chrome 159 on Apple silicon. It uses the Chrome DevTools Protocol, so other Chromium browsers may
-  work, but they have not been tested. Firefox and Safari do not work.
+- Tested with Google Chrome 159 on macOS (Apple silicon). It compiles for Linux and Windows but has not been run there yet.
+- It uses the Chrome DevTools Protocol. Other Chromium browsers may work but have not been tested. Firefox and Safari
+  do not work.
 - Text inside iframes is not read. Content that a timer adds later needs `--wait-for`.
 - The added sandbox rule can break the odd page that depends on popups or plugins.
 
 ## Tests
 
 Needs Node 22 or newer. The tests use a throwaway Chrome with an empty profile, and briefly write one small file to
-`~/Downloads` to check that other tabs can still download.
+your Downloads folder to check that other tabs can still download.
 
 ```sh
-test/sandbox.sh up
+go build -o bin/ .
+node test/sandbox.mjs up
 node test/run.mjs         # behaviour and security cases
 node test/hostile.mjs     # 1,800 runs against a fake browser that sends garbage
-test/sandbox.sh down
+node test/sandbox.mjs down
 ```
 
 ## Licence
