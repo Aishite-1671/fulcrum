@@ -27,6 +27,7 @@ type page struct {
 	url, target, session                                string
 	started, lastNet, firstProbe, nextProbe             time.Time
 	status                                              int
+	visit                                               int                  // counts documents, so an answer about a page already left is not used for the next one
 	open                                                map[string]time.Time // request -> when to stop waiting for it
 	body                                                map[string]int       // answered request -> bytes still to come, -1 unknown
 	arrived, probing, extracting, done, peeked, partial bool
@@ -249,11 +250,12 @@ func (l *loader) navigate(p *page) {
 
 func (l *loader) extract(p *page) {
 	p.extracting = true
+	visit := p.visit
 	l.try(l.c.isolated(p.target, p.session, extractJS(), func(r obj, e string) {
 		if p.done {
 			return
 		}
-		if e != "" { // the page navigated away, try again
+		if e != "" || (p.visit != visit && !p.partial) { // the page navigated away, try again
 			p.extracting, p.seen, p.nextProbe = false, "", time.Now().Add(gap)
 			return
 		}
@@ -341,6 +343,7 @@ func (l *loader) event(method string, a obj, session string) {
 				}
 			}
 			p.seen, p.firstProbe, p.peeked, p.lastNet = "", time.Time{}, false, now
+			p.visit++
 		}
 	case "Page.javascriptDialogOpening":
 		l.try(l.c.send("Page.handleJavaScriptDialog", obj{"accept": false}, session, nil))
@@ -447,10 +450,10 @@ func (l *loader) tick(p *page) time.Time {
 	if waitFor != "" {
 		have = "!!document.querySelector(" + jsString(waitFor) + ")"
 	}
-	before := p.lastNet
+	before, visit := p.lastNet, p.visit
 	l.try(l.c.isolated(p.target, p.session, "[document.readyState!=='loading'&&"+have+",document.getElementsByTagName('*').length+':'+(document.body?.textContent.length??0),document.scripts.length===0&&!document.querySelector('[onload],[onerror],meta[http-equiv=refresh i]')]", func(r obj, e string) {
 		p.probing, p.nextProbe = false, time.Now().Add(gap)
-		if p.done || e != "" {
+		if p.done || e != "" || p.visit != visit {
 			return
 		}
 		if x := exception(r); x != "" {
