@@ -1,0 +1,79 @@
+# ff: fast page reader for Chrome
+
+`ff` reads the text of web pages through a Chrome that is running with a debug port. It is one small Swift program for
+macOS with no background process and no packages to install. It suits scripts and AI agents that need page text quickly.
+
+It reads pages. It has no click, type or form commands; `ff js` runs your own script in an open tab if you need that.
+
+## Build and use
+
+Needs macOS and the Xcode command line tools.
+
+```sh
+mkdir -p bin && swiftc -O -swift-version 5 src/ff.swift -o bin/ff
+
+# start a separate Chrome with a debug port and its own profile
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=9222 --user-data-dir="$HOME/.ff-chrome" &
+
+bin/ff read https://example.com                    # one page
+bin/ff read https://a.example https://b.example    # several at once
+bin/ff --wait-for '#results' read https://example.com/search
+bin/ff ls                                          # open tabs
+bin/ff read '~part of a tab title'                 # an open tab
+bin/ff --help
+```
+
+Exit codes: 0 ok, 1 failed, 2 bad usage, 3 the text may be incomplete (the note says why).
+
+## How it decides a page is ready
+
+It does not wait for images or fonts. It waits until the page's scripts and data requests are done and the content has
+stopped changing. A page without scripts is read as soon as it has loaded. If a request never finishes or the page
+never settles, you get the text so far with a note and exit code 3.
+
+## Security
+
+What it does:
+
+- connects only to 127.0.0.1
+- opens only http and https addresses, and closes the tabs it opened
+- blocks downloads, popups and dialogs in those tabs, without changing settings for your other tabs
+- reads text from an isolated context, so page scripts cannot swap out the functions it uses
+- removes terminal escape codes, text-direction overrides and invisible tag characters from output
+- puts a random mark around each page's text, so a page cannot fake where its text ends
+
+What you need to know:
+
+- **Any program on your computer can control a Chrome that has a debug port open.** That is how Chrome works, with or
+  without this tool. Use a separate profile and close it when you are done.
+- Pages open with the logins of that Chrome profile. Opening an address can have effects on a site you are logged in to.
+- It does not block addresses on your own computer or local network. Do not pass it addresses you do not trust.
+- `ff js` can do anything the page can do. Never run script from a source you do not trust.
+- Page text is untrusted. If you hand it to an AI model, treat it as data, never as instructions.
+- `kill -9` leaves the tabs it was reading open.
+
+No independent security audit has been done.
+
+## Limits
+
+- macOS only. The network code uses macOS system calls, so Linux and Windows need a port.
+- Tested with Google Chrome 159 on Apple silicon. It uses the Chrome DevTools Protocol, so other Chromium browsers may
+  work, but they have not been tested. Firefox and Safari do not work.
+- Text inside iframes is not read. Content that a timer adds later needs `--wait-for`.
+- The added sandbox rule can break the odd page that depends on popups or plugins.
+
+## Tests
+
+Needs Node 22 or newer. The tests use a throwaway Chrome with an empty profile, and briefly write one small file to
+`~/Downloads` to check that other tabs can still download.
+
+```sh
+test/sandbox.sh up
+node test/run.mjs         # behaviour and security cases
+node test/hostile.mjs     # 1,800 runs against a fake browser that sends garbage
+test/sandbox.sh down
+```
+
+## Licence
+
+MIT
