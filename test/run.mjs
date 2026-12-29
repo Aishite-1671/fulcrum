@@ -2,7 +2,7 @@
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const WIN = process.platform === 'win32', FF = fileURLToPath(new URL('../bin/fulcrum' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url)), B = 'http://127.0.0.1:8377', P = ['--port', '9377'];
-const exec = (bin, a) => new Promise(done => { const t = performance.now(), o = [], e = [], p = spawn(bin, a); p.stdout.on('data', d => o.push(d)); p.stderr.on('data', d => e.push(d)); p.on('close', c => done({c, o: Buffer.concat(o) + '', e: Buffer.concat(e) + '', ms: performance.now() - t})); });
+const exec = (bin, a, input) => new Promise(done => { const t = performance.now(), o = [], e = [], p = spawn(bin, a); p.stdin.end(input); p.stdout.on('data', d => o.push(d)); p.stderr.on('data', d => e.push(d)); p.on('close', c => done({c, o: Buffer.concat(o) + '', e: Buffer.concat(e) + '', ms: performance.now() - t})); });
 const run = (...a) => exec(FF, [...P, ...a]), raw = (...a) => exec(FF, a);
 const tabs = async () => (await (await fetch('http://127.0.0.1:9377/json/list')).json()).filter(t => t.type === 'page').map(t => t.id).sort().join();
 let ok = 0, bad = 0; const before = await tabs();
@@ -14,7 +14,7 @@ const flush = async (group, n = 4) => { const todo = jobs; jobs = [];
   if (now !== before) { bad++; console.log('FAIL', group, '- tabs left open or lost'); } else { ok++; console.log('ok  ', group, 'left no tabs'); } };
 const background = async url => { const w = new WebSocket((await (await fetch('http://127.0.0.1:9377/json/version')).json()).webSocketDebuggerUrl); await new Promise(r => w.onopen = r);
   return new Promise(r => { w.onmessage = e => { w.close(); r(JSON.parse(e.data).result.targetId); }; w.send(JSON.stringify({id: 1, method: 'Target.createTarget', params: {url, background: true}})); }); };
-const want = (r, c, ...s) => r.c !== c ? `exit ${r.c}, wanted ${c}: ${r.e}` : s.find(x => !(r.o + r.e).includes(x)) && `missing ${s}: ${(r.o + r.e).slice(0, 200)}`;
+const want = (r, c, ...s) => r.c !== c ? `exit ${r.c}, wanted ${c}: ${(r.e + r.o).slice(0, 300)}` : s.find(x => !(r.o + r.e).includes(x)) && `missing ${s}: ${(r.o + r.e).slice(0, 200)}`;
 const u = p => B + p, rd = (...a) => run('read', ...a);
 
 for (const [p, s] of Object.entries({static: 'SENTINEL-STATIC', article: 'SENTINEL-ARTICLE', spa: 'SENTINEL-API', chain: 'chained SENTINEL-API', raf: 'SENTINEL-RAF', onload: 'SENTINEL-API', refresh: 'SENTINEL-API', sse: 'SENTINEL-SSE', big: 'SENTINEL-BIG', alert: 'SENTINEL-ALERT', unload: 'SENTINEL-UNLOAD', json: 'SENTINEL-JSON', redirect: 'SENTINEL-STATIC', jsredirect: 'SENTINEL-STATIC', emoji: '👩‍👩‍👧 café 日本語 مرحبا'}))
@@ -75,6 +75,7 @@ if (!WIN) t('output closed early (as with | head) still closes the tabs', () => 
 if (!WIN) t('SIGINT at 40 random moments', async () => { await Promise.all(Array.from({length: 4}, async () => { for (let i = 0; i < 10; i++) await new Promise(r => { const p = spawn(FF, [...P, 'read', u('/spa'), u('/article')]); setTimeout(() => p.kill('SIGINT'), Math.random() * 300); p.on('close', r); }); })); });
 await flush('interrupts');
 t('no crash and no miss in 240 loads (regression: focus emulation sent with navigate)', async () => { let miss = 0; await Promise.all(Array.from({length: 4}, async () => { for (let i = 0; i < 15; i++) { const r = await rd(u('/static'), u('/raf'), u('/static?2'), u('/raf?2')); if (r.c || r.o.split('SENTINEL-').length !== 5) miss++; } })); return miss && miss + ' runs failed'; });
+t('60 redirecting pages are never flagged as incomplete', async () => { const seen = []; for (let i = 0; i < 10; i++) { const r = await rd(...[0, 1, 2].flatMap(k => [u(`/refresh?${i}${k}`), u(`/jsredirect?${i}${k}`)])); if (r.c) seen.push((r.e + r.o).match(/\[.*?\]|fulcrum:.*/g)?.join() ?? r.c); } return seen.join(' | '); });
 await flush('repeat loads', 1);
 
 // open tabs
@@ -82,7 +83,7 @@ t('read ~tab', async () => want(await rd('~static'), 0, 'SENTINEL-STATIC'));
 t('js returns value', async () => { const r = await run('js', '~static', '({a:[1,2],b:"x"})'); return r.o.trim() !== '{"a":[1,2],"b":"x"}' && r.o + r.e; });
 for (const [js, w] of [['1+1', '2'], ['"s"', 's'], ['null', 'null'], ['undefined', 'undefined'], ['true', 'true'], ['NaN', 'NaN'], ['Promise.resolve(5)', '5'], ['10n', '10n'], ['"--x"', '--x'], ['"é".repeat(300000).length', '300000']])
   t('js ' + js, async () => { const r = await run('js', '~static', js); return r.o.trim() !== w && `got ${r.o}${r.e}`; });
-t('js long script and 5 MB result', async () => { const r = await run('js', '~static', '/*' + 'x'.repeat(200000) + '*/"y".repeat(5e6)'); return r.o.length !== 5000001 && 'got ' + r.o.length + r.e; });
+t('js long script and 5 MB result', async () => { const r = await exec(FF, [...P, 'js', '~static', '-'], '/*' + 'x'.repeat(200000) + '*/"y".repeat(5e6)'); return r.o.length !== 5000001 && 'got ' + r.o.length + r.e; });
 t('js throws', async () => want(await run('js', '~static', 'throw new Error("boom")'), 1, 'boom'));
 t('js lone surrogate gives an answer, not a hang', async () => { const r = await run('js', '~static', '"a\\ud83d"'); return r.ms > 2000 && 'hang'; });
 t('js endless promise times out', async () => want(await run('--timeout', '500', 'js', '~static', 'new Promise(()=>{})'), 1, 'timed out'));

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/signal"
@@ -22,7 +23,8 @@ import (
 
 const usage = `usage: fulcrum [options] ls
        fulcrum [options] read <url | tab>...    text of pages; URLs load in parallel background tabs, then close
-       fulcrum [options] js <tab> <script>      run script in an open tab, print the result
+       fulcrum [options] js <tab> <script>      run script in an open tab, print the result;
+                                                a script of - is read from standard input
   <tab>: id prefix (4+ characters) or ~text found in the tab's title or address
   --port N        debug port (default 9222)
   --timeout MS    whole-command limit (default 15000)
@@ -227,7 +229,15 @@ func run(args []string) (int, error) {
 		if len(args) != 3 {
 			bad("js needs a tab and a script")
 		}
-		r, err := inTab(args[1], args[2], false)
+		script := args[2]
+		if script == "-" {
+			b, err := io.ReadAll(io.LimitReader(os.Stdin, maxMessage+1))
+			if err != nil || len(b) > maxMessage {
+				return 1, errors.New("could not read the script (limit 64 MB)")
+			}
+			script = string(b)
+		}
+		r, err := inTab(args[1], script, false)
 		if err != nil {
 			return 1, err
 		}

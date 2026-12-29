@@ -33,6 +33,7 @@ fulcrum read https://a.example https://b.example    # several at once
 fulcrum --wait-for '#results' read https://example.com/search
 fulcrum ls                                          # open tabs
 fulcrum read '~part of a tab title'                 # an open tab
+fulcrum js '~tab title' - < script.js           # run a long script from a file
 fulcrum --help
 ```
 

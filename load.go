@@ -334,6 +334,12 @@ func (l *loader) event(method string, a obj, session string) {
 		}
 	case "Page.frameNavigated":
 		if f, ok := a["frame"].(obj); ok && f["parentId"] == nil {
+			// Requests of the page just left may never be reported as finished. Keep only the new document's own.
+			for old := range p.open {
+				if old != text(f["loaderId"]) {
+					delete(p.open, old)
+				}
+			}
 			p.seen, p.firstProbe, p.peeked, p.lastNet = "", time.Time{}, false, now
 		}
 	case "Page.javascriptDialogOpening":
